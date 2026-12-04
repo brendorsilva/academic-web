@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { BookOpenCheck, CheckCircle2, XCircle, CalendarX } from "lucide-react";
+import {
+  BookOpenCheck,
+  CheckCircle2,
+  XCircle,
+  CalendarX,
+  FileText,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ReportCardDialog } from "@/components/report-card/ReportCardDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import DashboardLayout from "@/layouts/DashboardLayout";
 import { AuthService } from "@/services/auth.service";
@@ -11,6 +19,7 @@ export default function StudentGradesPage() {
   const user = AuthService.getUser();
   const [boletim, setBoletim] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isReportCardOpen, setIsReportCardOpen] = useState(false);
 
   useEffect(() => {
     async function fetchBoletim() {
@@ -40,14 +49,27 @@ export default function StudentGradesPage() {
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div>
-          <h2 className="text-3xl font-bold tracking-tight">
-            Meu Boletim Detalhado
-          </h2>
-          <p className="text-muted-foreground">
-            Acompanhe todas as avaliações e faltas por disciplina.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h2 className="text-3xl font-bold tracking-tight">
+              Meu Boletim Detalhado
+            </h2>
+            <p className="text-muted-foreground">
+              Acompanhe todas as avaliações e faltas por disciplina.
+            </p>
+          </div>
+          {user?.studentId && (
+            <Button onClick={() => setIsReportCardOpen(true)}>
+              <FileText className="mr-2 h-4 w-4" />
+              Boletim anual
+            </Button>
+          )}
         </div>
+
+        <ReportCardDialog
+          studentId={isReportCardOpen ? (user?.studentId ?? null) : null}
+          onClose={() => setIsReportCardOpen(false)}
+        />
 
         {isLoading ? (
           <div className="p-12 text-center text-muted-foreground">
