@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Loader2, Plus, Trash2, Key } from "lucide-react";
+import { Loader2, Plus, Trash2, Key, FileText } from "lucide-react";
+import { ReportCardDialog } from "@/components/report-card/ReportCardDialog";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -26,6 +27,10 @@ export default function StudentsPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const navigate = useNavigate();
+
+  const [reportCardStudent, setReportCardStudent] = useState<Student | null>(
+    null,
+  );
 
   // Estados do Modal de Acesso
   const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
@@ -158,6 +163,17 @@ export default function StudentsPage() {
           <Button
             variant="ghost"
             size="icon"
+            onClick={(e) => {
+              e.stopPropagation();
+              setReportCardStudent(s);
+            }}
+            title="Boletim"
+          >
+            <FileText className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
             className="text-blue-600 hover:text-blue-700 hover:bg-blue-100"
             onClick={(e) => openAccessModal(s, e)}
             title="Gerar Acesso ao Sistema"
@@ -219,6 +235,12 @@ export default function StudentsPage() {
           />
         )}
       </div>
+
+      <ReportCardDialog
+        studentId={reportCardStudent?.id ?? null}
+        studentName={reportCardStudent?.fullName}
+        onClose={() => setReportCardStudent(null)}
+      />
 
       {/* MODAL DE GERAR ACESSO */}
       <Dialog open={isAccessModalOpen} onOpenChange={setIsAccessModalOpen}>
