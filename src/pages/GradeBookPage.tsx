@@ -21,6 +21,8 @@ import {
   GradeBookStudent,
 } from "@/services/grades.service";
 import { toast } from "sonner";
+import { RegulationGradeBook } from "@/components/grades/RegulationGradeBook";
+import { formatAverage } from "@/utils/grading";
 
 // ─── Utilitários ────────────────────────────────────────────────────────────
 
@@ -199,8 +201,8 @@ export default function GradeBookPage() {
       toast.success("Nota alterada com sucesso!");
       setIsEditModalOpen(false);
       loadGradeBook();
-    } catch {
-      toast.error("Erro ao alterar a nota.");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Erro ao alterar a nota.");
     }
   }
 
@@ -247,6 +249,9 @@ export default function GradeBookPage() {
                   Média
                 </th>
               )}
+              <th className="h-11 px-4 text-center font-medium min-w-[110px]">
+                Média geral
+              </th>
               {gradeNames.length === 0 && (
                 <th className="h-11 px-4 text-center font-medium text-muted-foreground">
                   Sem avaliações lançadas
@@ -303,9 +308,14 @@ export default function GradeBookPage() {
                   {/* Média ponderada */}
                   {gradeNames.length > 0 && (
                     <td className={`p-3 text-center text-sm ${getAverageColor(avg)}`}>
-                      {avg !== null ? avg.toFixed(1) : "—"}
+                      {formatAverage(avg)}
                     </td>
                   )}
+
+                  {/* Média que vai para o boletim */}
+                  <td className="p-3 text-center text-sm font-semibold">
+                    {formatAverage(student.summary.average)}
+                  </td>
 
                   {/* Placeholder quando sem avaliações */}
                   {gradeNames.length === 0 && (
@@ -415,6 +425,14 @@ export default function GradeBookPage() {
               </div>
             </div>
 
+            {gradeBook.gradingMode === "REGULATION" ? (
+              <RegulationGradeBook
+                gradeBook={gradeBook}
+                onEdit={openEditModal}
+                onSaved={loadGradeBook}
+              />
+            ) : (
+              <>
             {/* Abas de período */}
             <div className="flex items-center justify-between">
               <div className="flex gap-1 rounded-lg bg-muted p-1">
@@ -460,6 +478,8 @@ export default function GradeBookPage() {
                 Reprovado (&lt; 5.0)
               </span>
             </div>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -604,8 +624,8 @@ export default function GradeBookPage() {
               <Input
                 type="number"
                 min="0"
-                max="10"
-                step="0.1"
+                max={editingGrade?.type === "R1" ? "9" : "10"}
+                step="0.01"
                 value={editValue}
                 onChange={(e) => setEditValue(e.target.value)}
               />

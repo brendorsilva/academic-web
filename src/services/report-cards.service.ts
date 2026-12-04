@@ -1,10 +1,13 @@
 import { api } from "./api";
+import type { GradeSummary, GradeType, GradingMode } from "@/utils/grading";
 
 export interface ReportCardGrade {
   name: string;
   value: number;
   period: number | null;
   date: string;
+  type: GradeType | null;
+  attempt: number;
 }
 
 export interface ReportCardSubject {
@@ -12,6 +15,8 @@ export interface ReportCardSubject {
   code: string;
   workload: number;
   teacherName: string | null;
+  gradingMode: GradingMode;
+  summary: GradeSummary;
   grades: ReportCardGrade[];
   attendance: {
     totalClasses: number;

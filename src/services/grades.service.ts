@@ -1,4 +1,5 @@
 import { api } from "./api";
+import type { GradeSummary, GradeType, GradingMode } from "@/utils/grading";
 
 export interface Grade {
   id: string;
@@ -7,6 +8,8 @@ export interface Grade {
   weight: number;
   date: string;
   period?: number | null;
+  type?: GradeType | null;
+  attempt?: number;
 }
 
 export interface GradeAuditReceipt {
@@ -35,6 +38,8 @@ export interface GradeBookStudent {
   finalGrade: number | null;
   finalAttendance: number | null;
   periods: GradeBookPeriod[];
+  grades: Grade[];
+  summary: GradeSummary;
 }
 
 export interface GradeBook {
@@ -56,6 +61,7 @@ export interface GradeBook {
     };
     teacher: { id: string; fullName: string } | null;
   };
+  gradingMode: GradingMode;
   evaluationType: string;
   periodsCount: number;
   totalStudents: number;
@@ -66,10 +72,11 @@ export const GradesService = {
   // Criar uma nova nota
   create: async (data: {
     enrollmentSubjectId: string;
-    name: string;
+    name?: string;
     value: number;
     date: string;
     period?: number;
+    type?: GradeType;
   }) => {
     const response = await api.post("/grades", data);
     return response.data;
@@ -101,8 +108,10 @@ export const GradesService = {
   // Lançamento em lote — salva notas de uma avaliação para toda a turma
   batchUpsert: async (data: {
     classSubjectId: string;
-    period: number;
-    gradeName: string;
+    period?: number;
+    gradeName?: string;
+    type?: GradeType;
+    attempt?: number;
     weight?: number;
     date: string;
     grades: { enrollmentSubjectId: string; value: number }[];

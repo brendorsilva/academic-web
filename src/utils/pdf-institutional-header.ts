@@ -40,7 +40,7 @@ export function addInstitutionalHeader(doc: jsPDF): number {
 
   const bottom = Math.max(logoY + logoSize, y) + 4;
   doc.setDrawColor(200);
-  doc.line(14, bottom, 196, bottom);
+  doc.line(14, bottom, doc.internal.pageSize.getWidth() - 14, bottom);
 
   return bottom + 6;
 }

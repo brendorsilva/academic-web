@@ -2,46 +2,96 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import type {
   ReportCard,
+  ReportCardSubject,
   ReportCardTerm,
 } from "@/services/report-cards.service";
+import { formatAverage, formatGrade, statusLabel } from "./grading";
 import { addInstitutionalHeader } from "./pdf-institutional-header";
 
-const formatGrade = (value: number) =>
-  value.toLocaleString("pt-BR", {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 2,
-  });
+const attendanceCells = ({ attendance }: ReportCardSubject) => [
+  String(attendance.totalClasses),
+  String(attendance.absences),
+  attendance.percentage === null
+    ? "-"
+    : `${attendance.percentage.toLocaleString("pt-BR")}%`,
+];
 
-export function buildTermTable(term: ReportCardTerm) {
-  const head = [
-    "Disciplina",
-    "Professor",
-    "CH",
-    ...term.assessmentPeriods.map((p) => p.label),
-    "Aulas",
-    "Faltas",
-    "Freq.",
+const subjectCells = (subject: ReportCardSubject) => [
+  subject.name,
+  subject.teacherName ?? "-",
+  `${subject.workload}h`,
+];
+
+const ATTENDANCE_HEAD = ["Aulas", "Faltas", "Freq."];
+
+function legacyTable(term: ReportCardTerm, subjects: ReportCardSubject[]) {
+  return {
+    mode: "LEGACY" as const,
+    head: [
+      "Disciplina",
+      "Professor",
+      "CH",
+      ...term.assessmentPeriods.map((p) => p.label),
+      "Média",
+      ...ATTENDANCE_HEAD,
+    ],
+    body: subjects.map((subject) => [
+      ...subjectCells(subject),
+      ...term.assessmentPeriods.map(
+        ({ period }) =>
+          subject.grades
+            .filter((g) => g.period === period)
+            .map((g) => `${g.name}: ${formatGrade(g.value)}`)
+            .join("\n") || "-",
+      ),
+      formatAverage(subject.summary.average),
+      ...attendanceCells(subject),
+    ]),
+  };
+}
+
+function regulationTable(subjects: ReportCardSubject[]) {
+  return {
+    mode: "REGULATION" as const,
+    head: [
+      "Disciplina",
+      "Professor",
+      "CH",
+      "AV1",
+      "R1",
+      "AV2",
+      "Média",
+      "RF",
+      "Nota final",
+      "Situação",
+      ...ATTENDANCE_HEAD,
+    ],
+    body: subjects.map((subject) => {
+      const { summary } = subject;
+      return [
+        ...subjectCells(subject),
+        formatGrade(summary.av1),
+        formatGrade(summary.r1),
+        formatGrade(summary.av2),
+        formatAverage(summary.average),
+        summary.rf.map((r) => formatGrade(r.value)).join(" / ") || "-",
+        formatAverage(summary.finalGrade),
+        statusLabel(summary.status),
+        ...attendanceCells(subject),
+      ];
+    }),
+  };
+}
+
+/** Uma tabela por modelo de avaliação presente no período letivo. */
+export function buildTermTables(term: ReportCardTerm) {
+  const regulation = term.subjects.filter((s) => s.gradingMode === "REGULATION");
+  const legacy = term.subjects.filter((s) => s.gradingMode !== "REGULATION");
+
+  return [
+    ...(regulation.length > 0 ? [regulationTable(regulation)] : []),
+    ...(legacy.length > 0 ? [legacyTable(term, legacy)] : []),
   ];
-
-  const body = term.subjects.map((subject) => [
-    subject.name,
-    subject.teacherName ?? "-",
-    `${subject.workload}h`,
-    ...term.assessmentPeriods.map(
-      ({ period }) =>
-        subject.grades
-          .filter((g) => g.period === period)
-          .map((g) => `${g.name}: ${formatGrade(g.value)}`)
-          .join("\n") || "-",
-    ),
-    String(subject.attendance.totalClasses),
-    String(subject.attendance.absences),
-    subject.attendance.percentage === null
-      ? "-"
-      : `${subject.attendance.percentage.toLocaleString("pt-BR")}%`,
-  ]);
-
-  return { head, body };
 }
 
 export function reportCardFileName(studentName: string, year: number): string {
@@ -54,8 +104,9 @@ export function reportCardFileName(studentName: string, year: number): string {
 }
 
 export function createReportCardPdf(card: ReportCard): jsPDF {
-  const doc = new jsPDF();
-  const pageHeight = doc.internal.pageSize.height;
+  const doc = new jsPDF({ orientation: "landscape" });
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const pageWidth = doc.internal.pageSize.getWidth();
   let y = addInstitutionalHeader(doc);
 
   doc.setFont("helvetica", "bold");
@@ -78,26 +129,44 @@ export function createReportCardPdf(card: ReportCard): jsPDF {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
     const title = `${term.periodName}  |  ${term.courseName}  |  Turma: ${term.classGroupName}`;
-    const lines: string[] = doc.splitTextToSize(title, 182);
+    const lines: string[] = doc.splitTextToSize(title, pageWidth - 28);
     doc.text(lines, 14, y);
 
-    const { head, body } = buildTermTable(term);
-    autoTable(doc, {
-      startY: y + lines.length * 4.5,
-      margin: { left: 14, right: 14, bottom: 18 },
-      head: [head],
-      body,
-      theme: "grid",
-      rowPageBreak: "avoid",
-      styles: { fontSize: 8, cellPadding: 2, valign: "middle" },
-      headStyles: { fillColor: [59, 130, 246], fontStyle: "bold" },
-      columnStyles: { 0: { cellWidth: 40 } },
-    });
+    y += lines.length * 4.5;
 
-    y =
-      (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable
-        .finalY + 10;
+    for (const { head, body } of buildTermTables(term)) {
+      autoTable(doc, {
+        startY: y,
+        margin: { left: 14, right: 14, bottom: 18 },
+        head: [head],
+        body,
+        theme: "grid",
+        rowPageBreak: "avoid",
+        styles: { fontSize: 8, cellPadding: 2, valign: "middle" },
+        headStyles: { fillColor: [59, 130, 246], fontStyle: "bold" },
+        columnStyles: { 0: { cellWidth: 50 } },
+      });
+      y =
+        (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable
+          .finalY + 6;
+    }
+    y += 4;
   }
+
+  // Linha de assinatura ao final do documento.
+  if (y > pageHeight - 30) {
+    doc.addPage();
+    y = 18;
+  }
+  const lineY = y + 12;
+  doc.setDrawColor(60);
+  doc.line(pageWidth / 2 - 45, lineY, pageWidth / 2 + 45, lineY);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(0);
+  doc.text("Diretor de Estudos", pageWidth / 2, lineY + 5, {
+    align: "center",
+  });
 
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
@@ -106,11 +175,11 @@ export function createReportCardPdf(card: ReportCard): jsPDF {
     doc.setFontSize(7);
     doc.setTextColor(140);
     doc.text(
-      `Notas conforme lançadas no sistema. Gerado em ${new Date().toLocaleDateString("pt-BR")}.`,
+      `Notas conforme lançadas no sistema. Médias sem arredondamento. Gerado em ${new Date().toLocaleDateString("pt-BR")}.`,
       14,
       pageHeight - 8,
     );
-    doc.text(`Página ${page} de ${pages}`, 196, pageHeight - 8, {
+    doc.text(`Página ${page} de ${pages}`, pageWidth - 14, pageHeight - 8, {
       align: "right",
     });
   }

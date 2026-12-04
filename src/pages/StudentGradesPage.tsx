@@ -14,6 +14,12 @@ import { AuthService } from "@/services/auth.service";
 import { GradesService } from "@/services/grades.service";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import {
+  formatAverage,
+  formatGrade,
+  gradeLabel,
+  statusLabel,
+} from "@/utils/grading";
 
 export default function StudentGradesPage() {
   const user = AuthService.getUser();
@@ -93,17 +99,19 @@ export default function StudentGradesPage() {
               const grades = item.grades || [];
               const attendances = item.attendances || [];
 
-              // Cálculos
-              let totalScore = 0;
-              let totalWeight = 0;
-              grades.forEach((g: any) => {
-                totalScore += g.value * (g.weight || 1);
-                totalWeight += g.weight || 1;
-              });
-              const average =
-                totalWeight > 0 ? (totalScore / totalWeight).toFixed(1) : "0.0";
+              // Média e situação vêm calculadas da API
+              const summary = item.summary;
+              const isRegulation = item.gradingMode === "REGULATION";
+              const shown: number | null = isRegulation
+                ? summary.finalGrade
+                : summary.average;
               const absenses = attendances.filter((a: any) => !a.isPresent);
-              const isApproved = Number(average) >= 6.0;
+              const color =
+                shown === null
+                  ? "text-muted-foreground"
+                  : shown >= 6
+                    ? "text-green-600"
+                    : "text-red-600";
 
               return (
                 <Card key={item.id} className="flex flex-col">
@@ -116,14 +124,19 @@ export default function StudentGradesPage() {
                         </p>
                       </div>
                       <div className="text-right">
-                        <div
-                          className={`text-2xl font-bold ${isApproved ? "text-green-600" : "text-red-600"}`}
-                        >
-                          {average}
+                        <div className={`text-2xl font-bold ${color}`}>
+                          {formatAverage(shown)}
                         </div>
                         <span className="text-xs font-medium uppercase text-muted-foreground">
-                          Média Atual
+                          {isRegulation
+                            ? statusLabel(summary.status)
+                            : "Média Atual"}
                         </span>
+                        {isRegulation && summary.rf.length > 0 && (
+                          <span className="block text-xs text-muted-foreground">
+                            Média antes da RF: {formatAverage(summary.average)}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </CardHeader>
@@ -148,14 +161,14 @@ export default function StudentGradesPage() {
                             >
                               <div>
                                 <span className="font-medium">
-                                  {grade.name}
+                                  {gradeLabel(grade)}
                                 </span>
                                 <span className="text-xs text-muted-foreground ml-2 block sm:inline">
                                   ({formatCorrectDate(grade.date)})
                                 </span>
                               </div>
                               <span className="font-bold bg-secondary px-2 py-1 rounded-md text-primary">
-                                {grade.value}
+                                {formatGrade(grade.value)}
                               </span>
                             </li>
                           ))}
