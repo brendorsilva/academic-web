@@ -23,6 +23,15 @@ import {
   GradeAuditReceipt,
 } from "@/services/grades.service";
 import { toast } from "sonner";
+import {
+  GRADE_TYPES,
+  GradeSummary,
+  GradeType,
+  GradingMode,
+  formatAverage,
+  gradeLabel,
+  statusLabel,
+} from "@/utils/grading";
 
 function getPeriodLabel(evaluationType: string, period: number): string {
   switch (evaluationType) {
@@ -60,6 +69,12 @@ export default function TeacherGradesPage() {
   const [gradeValue, setGradeValue] = useState<number | string>("");
   const [gradePeriod, setGradePeriod] = useState<number>(1);
   const [gradeReason, setGradeReason] = useState(""); // Motivo (obrigatório para edição)
+
+  // Regulamento: modo da disciplina, tipo escolhido e médias por aluno
+  const [gradingMode, setGradingMode] = useState<GradingMode>("LEGACY");
+  const [gradeType, setGradeType] = useState<GradeType>("AV1");
+  const [summaries, setSummaries] = useState<Record<string, GradeSummary>>({});
+  const isRegulation = gradingMode === "REGULATION";
 
   // Regime avaliativo da turma selecionada (define quantos períodos existem)
   const [evaluationType, setEvaluationType] = useState<string>("BIMESTRAL");
@@ -102,6 +117,12 @@ export default function TeacherGradesPage() {
       ]);
       // Se não atualizou o arquivo de tipos, pode usar (classData as any).studentSubjects
       setStudentsWithGrades(classData.studentSubjects || []);
+      setGradingMode(gradeBook.gradingMode);
+      setSummaries(
+        Object.fromEntries(
+          gradeBook.students.map((s) => [s.enrollmentSubjectId, s.summary]),
+        ),
+      );
       setEvaluationType(gradeBook.evaluationType);
       setPeriodsCount(gradeBook.periodsCount);
     } catch (error) {
@@ -128,6 +149,7 @@ export default function TeacherGradesPage() {
     } else {
       // É criação
       setGradeName("");
+      setGradeType("AV1");
       setGradeValue("");
       setGradePeriod(1);
       setGradeReason("");
@@ -137,8 +159,8 @@ export default function TeacherGradesPage() {
 
   // Salvar a Nota
   const handleSaveGrade = async () => {
-    if (!gradeName || gradeValue === "") {
-      toast.warning("Preencha o nome da avaliação e o valor da nota.");
+    if ((!isRegulation && !gradeName) || gradeValue === "") {
+      toast.warning("Preencha a avaliação e o valor da nota.");
       return;
     }
 
@@ -167,10 +189,11 @@ export default function TeacherGradesPage() {
         // CRIAÇÃO
         await GradesService.create({
           enrollmentSubjectId: editingStudent.id,
-          name: gradeName,
           value: Number(gradeValue),
           date: new Date().toISOString(),
-          period: gradePeriod,
+          ...(isRegulation
+            ? { type: gradeType }
+            : { name: gradeName, period: gradePeriod }),
         });
         toast.success("Nota lançada com sucesso!");
         setIsGradeModalOpen(false);
@@ -178,8 +201,10 @@ export default function TeacherGradesPage() {
 
       // Recarrega a tabela para mostrar os dados atualizados
       loadClassData();
-    } catch (error) {
-      toast.error("Ocorreu um erro ao salvar a nota.");
+    } catch (error: any) {
+      toast.error(
+        error?.response?.data?.message || "Ocorreu um erro ao salvar a nota.",
+      );
     }
   };
 
@@ -337,6 +362,7 @@ export default function TeacherGradesPage() {
                   <th className="h-12 px-4 text-left font-medium">
                     Avaliações Registadas
                   </th>
+                  <th className="h-12 px-4 text-center font-medium">Média</th>
                   <th className="h-12 px-4 text-right font-medium">Ações</th>
                 </tr>
               </thead>
@@ -344,7 +370,7 @@ export default function TeacherGradesPage() {
                 {studentsWithGrades.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={3}
+                      colSpan={4}
                       className="h-24 text-center text-muted-foreground"
                     >
                       Nenhum aluno matriculado nesta turma.
@@ -376,7 +402,7 @@ export default function TeacherGradesPage() {
                                 className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-1 text-xs font-semibold hover:bg-primary hover:text-primary-foreground transition-colors group"
                                 title="Clique para editar"
                               >
-                                {g.name}:{" "}
+                                {gradeLabel(g)}:{" "}
                                 <span className="text-blue-600 group-hover:text-white">
                                   {g.value}
                                 </span>
@@ -384,6 +410,25 @@ export default function TeacherGradesPage() {
                               </button>
                             ))
                           )}
+                        </td>
+                        <td className="p-4 text-center whitespace-nowrap">
+                          {(() => {
+                            const summary = summaries[studentItem.id];
+                            if (!summary) return "-";
+                            if (!summary.status) {
+                              return formatAverage(summary.average);
+                            }
+                            return (
+                              <>
+                                <span className="font-semibold">
+                                  {formatAverage(summary.finalGrade)}
+                                </span>
+                                <span className="block text-xs text-muted-foreground">
+                                  {statusLabel(summary.status)}
+                                </span>
+                              </>
+                            );
+                          })()}
                         </td>
                         <td className="p-4 text-right whitespace-nowrap">
                           <Button
@@ -413,22 +458,40 @@ export default function TeacherGradesPage() {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Nome da Avaliação</label>
-              <Input
-                placeholder="Ex: Prova 1, Trabalho Prático"
-                value={gradeName}
-                onChange={(e) => setGradeName(e.target.value)}
-                disabled={!!editingGrade} // Não deixa mudar o nome se for edição (opcional)
-              />
-            </div>
+            {isRegulation && !editingGrade ? (
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Avaliação</label>
+                <select
+                  aria-label="Tipo da avaliação"
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  value={gradeType}
+                  onChange={(e) => setGradeType(e.target.value as GradeType)}
+                >
+                  {GRADE_TYPES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Nome da Avaliação</label>
+                <Input
+                  placeholder="Ex: Prova 1, Trabalho Prático"
+                  value={gradeName}
+                  onChange={(e) => setGradeName(e.target.value)}
+                  disabled={!!editingGrade} // Não deixa mudar o nome se for edição (opcional)
+                />
+              </div>
+            )}
             <div className="space-y-2">
               <label className="text-sm font-medium">Nota (Valor)</label>
               <Input
                 type="number"
                 min="0"
-                max="100"
-                step="0.1"
+                max="10"
+                step="0.01"
                 placeholder="Ex: 8.5"
                 value={gradeValue}
                 onChange={(e) => setGradeValue(e.target.value)}
@@ -436,7 +499,7 @@ export default function TeacherGradesPage() {
             </div>
 
             {/* Campo Período (Aparece SOMENTE na Criação — imutável após lançada) */}
-            {!editingGrade && (
+            {!editingGrade && !isRegulation && (
               <div className="space-y-2">
                 <label className="text-sm font-medium">
                   Período Avaliativo

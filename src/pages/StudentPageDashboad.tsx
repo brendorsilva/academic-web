@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable"; // Para gerar tabelas bonitas no PDF
 import {
   GraduationCap,
@@ -24,6 +23,8 @@ import DashboardLayout from "@/layouts/DashboardLayout";
 import { AuthService } from "@/services/auth.service";
 import { GradesService } from "@/services/grades.service";
 import { toast } from "sonner";
+import { ReportCardDialog } from "@/components/report-card/ReportCardDialog";
+import { formatAverage, statusClass, statusLabel } from "@/utils/grading";
 import { StudentsService } from "@/services/students.service";
 
 export default function StudentDashboardPage() {
@@ -31,6 +32,7 @@ export default function StudentDashboardPage() {
   const [nomeAluno, setNomeAluno] = useState<string>("");
   const [boletim, setBoletim] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isReportCardOpen, setIsReportCardOpen] = useState(false);
 
   useEffect(() => {
     async function fetchBoletim() {
@@ -59,83 +61,43 @@ export default function StudentDashboardPage() {
     const grades = item.grades || [];
     const attendances = item.attendances || [];
 
-    // Calcular Média Ponderada
-    let totalScore = 0;
-    let totalWeight = 0;
-    grades.forEach((g: any) => {
-      totalScore += g.value * (g.weight || 1);
-      totalWeight += g.weight || 1;
-    });
-    const average =
-      totalWeight > 0 ? (totalScore / totalWeight).toFixed(1) : "0.0";
+    // Média e situação vêm calculadas da API
+    const isRegulation = item.gradingMode === "REGULATION";
+    const average: number | null = isRegulation
+      ? item.summary.finalGrade
+      : item.summary.average;
 
     // Calcular Faltas
     const absenses = attendances.filter((a: any) => !a.isPresent).length;
-
-    // Status simples
-    const isApproved = Number(average) >= 6.0; // Supondo média 6.0 para aprovação
 
     return {
       id: item.id,
       subjectName,
       teacherName: item.classSubject?.teacher?.fullName || "Sem professor",
-      average: Number(average),
+      average,
       absenses,
-      status: isApproved ? "Aprovado" : "Em Exame",
+      status: item.summary.status,
       grades,
     };
   });
 
-  // Indicadores Gerais
-  const overallAverage =
-    processedData.length > 0
-      ? (
-          processedData.reduce((acc, curr) => acc + curr.average, 0) /
-          processedData.length
-        ).toFixed(1)
-      : "0.0";
+  // Indicadores Gerais (disciplinas sem média não entram na conta)
+  const averages = processedData
+    .map((d) => d.average)
+    .filter((v): v is number => v !== null);
+  const overallAverage = formatAverage(
+    averages.length > 0
+      ? Math.floor(
+          (averages.reduce((acc, v) => acc + v, 0) / averages.length) * 100 +
+            1e-6,
+        ) / 100
+      : null,
+  );
 
   const totalAbsenses = processedData.reduce(
     (acc, curr) => acc + curr.absenses,
     0,
   );
-
-  // Geração do PDF do Boletim
-  const generateBoletimPDF = () => {
-    const doc = new jsPDF();
-
-    // Cabeçalho
-    doc.setFontSize(18);
-    doc.text("Boletim de Desempenho Escolar", 14, 22);
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text(`Aluno: ${nomeAluno || "Não identificado"}`, 14, 30);
-    doc.text(
-      `Data de Emissão: ${new Date().toLocaleDateString("pt-BR")}`,
-      14,
-      36,
-    );
-
-    // Tabela usando jspdf-autotable
-    const tableData = processedData.map((item) => [
-      item.subjectName,
-      item.teacherName,
-      item.average.toString(),
-      item.absenses.toString(),
-      item.status,
-    ]);
-
-    autoTable(doc, {
-      startY: 45,
-      head: [["Disciplina", "Professor", "Média Final", "Faltas", "Situação"]],
-      body: tableData,
-      theme: "grid",
-      headStyles: { fillColor: [41, 128, 185] },
-      alternateRowStyles: { fillColor: [245, 245, 245] },
-    });
-
-    doc.save(`Boletim_${nomeAluno?.replace(/\s+/g, "_")}.pdf`);
-  };
 
   return (
     <DashboardLayout>
@@ -150,13 +112,18 @@ export default function StudentDashboardPage() {
             </p>
           </div>
           <Button
-            onClick={generateBoletimPDF}
-            disabled={processedData.length === 0}
+            onClick={() => setIsReportCardOpen(true)}
+            disabled={!user?.studentId}
           >
             <Download className="mr-2 h-4 w-4" />
-            Descarregar Boletim (PDF)
+            Boletim anual
           </Button>
         </div>
+
+        <ReportCardDialog
+          studentId={isReportCardOpen ? (user?.studentId ?? null) : null}
+          onClose={() => setIsReportCardOpen(false)}
+        />
 
         {/* CARDS DE RESUMO */}
         <div className="grid gap-4 md:grid-cols-3">
@@ -235,7 +202,7 @@ export default function StudentDashboardPage() {
                       {processedData.map((entry, index) => (
                         <Cell
                           key={`cell-${index}`}
-                          fill={entry.average >= 6 ? "#22c55e" : "#ef4444"}
+                          fill={(entry.average ?? 0) >= 6 ? "#22c55e" : "#ef4444"}
                         />
                       ))}
                     </Bar>
@@ -278,14 +245,14 @@ export default function StudentDashboardPage() {
                       <tr key={item.id} className="border-b">
                         <td className="p-3 font-medium">{item.subjectName}</td>
                         <td className="p-3 text-center font-bold text-blue-600">
-                          {item.average}
+                          {formatAverage(item.average)}
                         </td>
                         <td className="p-3 text-center">{item.absenses}</td>
                         <td className="p-3 text-right">
                           <span
-                            className={`px-2 py-1 rounded-full text-xs font-semibold ${item.average >= 6 ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}
+                            className={`px-2 py-1 rounded-full text-xs font-semibold ${statusClass(item.status)}`}
                           >
-                            {item.status}
+                            {statusLabel(item.status)}
                           </span>
                         </td>
                       </tr>
